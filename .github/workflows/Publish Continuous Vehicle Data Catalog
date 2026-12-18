@@ -1,0 +1,61 @@
+name: Publish Continuous Vehicle Data Catalog to GitHub Pages
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: github-pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Checkout public repository
+        uses: actions/checkout@v5
+
+      - name: Validate approved catalog files and prepare Pages site
+        run: |
+          set -euo pipefail
+          source_dir='vehicle-data-catalog/continuous'
+          test -s "$source_dir/index.html"
+          test -s "$source_dir/Continuous_Vehicle_Data_Catalog.json"
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          p = Path('vehicle-data-catalog/continuous/Continuous_Vehicle_Data_Catalog.json')
+          data = json.loads(p.read_text(encoding='utf-8'))
+          if data.get('catalogVersion') != '2.0.0':
+              raise SystemExit('Expected approved catalog version 2.0.0')
+          html = Path('vehicle-data-catalog/continuous/index.html').read_text(encoding='utf-8')
+          if '2.0.0' not in html or 'Continuous_Vehicle_Data_Catalog.json' not in html:
+              raise SystemExit('HTML version or JSON link does not match the approved catalog')
+          PY
+          mkdir -p _site/vehicle-data-catalog/continuous
+          cp "$source_dir/index.html" "$source_dir/Continuous_Vehicle_Data_Catalog.json" _site/vehicle-data-catalog/continuous/
+          touch _site/.nojekyll
+          cat > _site/index.html <<'HTML'
+          <!doctype html>
+          <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>EUDA Vehicle Data Catalog</title></head>
+          <body><h1>EUDA Vehicle Data Catalog</h1><p><a href="vehicle-data-catalog/continuous/">Open Continuous Vehicle Data Catalog 2.0.0</a></p></body></html>
+          HTML
+
+      - name: Configure Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v4
+        with:
+          path: _site
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
